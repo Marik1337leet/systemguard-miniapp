@@ -169,6 +169,16 @@
         relayBase: '', relayHwid: '',
         pollTimer: null, shotTimer: null,
         init: function () {
+            // Same-origin: если страница открыта прямо с пульта (http://LAN_IP:8899/ или туннельный URL),
+            // берём base из location и токен из ?token= — автосвязь без ручного ввода.
+            try {
+                var q = new URLSearchParams(location.search);
+                var sameOrigin = !location.hostname || !/web\.telegram|telegram\.org/i.test(location.hostname);
+                if (sameOrigin && location.origin && location.origin !== 'null' && q.get('token')) {
+                    if (!$('liveUrl') || !$('liveUrl').value) { store('sg_live_url', location.origin); if ($('liveUrl')) $('liveUrl').value = location.origin; }
+                    store('sg_live_token', q.get('token')); if ($('liveToken')) $('liveToken').value = q.get('token');
+                }
+            } catch (e) {}
             var u = ($('liveUrl') && $('liveUrl').value) || load('sg_live_url');
             var t = ($('liveToken') && $('liveToken').value) || load('sg_live_token');
             var rb = ($('relayBase') && $('relayBase').value) || load('sg_relay_base');
