@@ -29,8 +29,44 @@
 
     function $(id) { return document.getElementById(id); }
     function esc(s) {
+        // Кавычки обязательны: значения попадают в HTML-атрибуты (data-*), без экрана
+        // имя файла вида evil" data-del="... подменяло цель действия (аудит XSS).
         return String(s == null ? '' : s)
-            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    /* Telegram WebApp блокирует нативный confirm() (iOS) — свой confirm:
+       tg.showPopup → DOM-модалка. Нативный confirm больше не используется. */
+    var TGB = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
+    function sgConfirm(msg) {
+        return new Promise(function (resolve) {
+            if (TGB && typeof TGB.showPopup === 'function' && TGB.isVersionAtLeast && TGB.isVersionAtLeast('6.1')) {
+                try {
+                    TGB.showPopup({
+                        title: 'Подтверждение', message: String(msg || ''),
+                        buttons: [{ type: 'ok', id: 'ok' }, { type: 'close', id: 'no' }]
+                    }, function (id) { resolve(id === 'ok'); });
+                    return;
+                } catch (e) {}
+            }
+            var old = document.getElementById('sg-confirm');
+            if (old) old.remove();
+            var box = document.createElement('div');
+            box.id = 'sg-confirm';
+            box.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:999;display:flex;align-items:center;justify-content:center;padding:20px';
+            box.innerHTML = '<div class="card" style="max-width:340px;width:100%">' +
+                '<div class="hint" style="margin-bottom:14px;white-space:pre-wrap">' + esc(msg) + '</div>' +
+                '<div style="display:flex;gap:8px"><button class="btn sm" id="sg-yes" style="flex:1">Подтвердить</button>' +
+                '<button class="btn sm ghost" id="sg-no" style="flex:1">Отмена</button></div></div>';
+            document.body.appendChild(box);
+            function done(v) { box.remove(); document.removeEventListener('keydown', onKey); resolve(v); }
+            function onKey(e) { if (e.key === 'Escape') done(false); }
+            document.addEventListener('keydown', onKey);
+            box.addEventListener('click', function (e) { if (e.target === box) done(false); });
+            box.querySelector('#sg-yes').addEventListener('click', function () { done(true); });
+            box.querySelector('#sg-no').addEventListener('click', function () { done(false); });
+        });
     }
 
     /* ── Настройки ── */
@@ -558,9 +594,9 @@
             });
             box.innerHTML = h || '<div class="hint">Пусто</div>';
             box.querySelectorAll('[data-kill]').forEach(function (b) {
-                b.addEventListener('click', function (ev) {
+                b.addEventListener('click', async function (ev) {
                     ev.stopPropagation();
-                    if (confirm('Завершить ' + b.getAttribute('data-kill') + '? Без сохранения.')) {
+                    if (await sgConfirm('Завершить ' + b.getAttribute('data-kill') + '? Без сохранения.')) {
                         run('close', b.getAttribute('data-kill'), 'procOut');
                     }
                 });
@@ -596,10 +632,10 @@
         });
         box.innerHTML = h || '<div class="hint">Пусто</div>';
         box.querySelectorAll('[data-u]').forEach(function (row) {
-            row.addEventListener('click', function () {
+            row.addEventListener('click', async function () {
                 var n = row.getAttribute('data-u');
                 var inp = $('uninstallName'); if (inp) inp.value = n;
-                if (confirm('Запустить деинсталлятор: ' + n + '?')) run('uninstall', n, 'secOut');
+                if (await sgConfirm('Запустить деинсталлятор: ' + n + '?')) run('uninstall', n, 'secOut');
             });
         });
         if (text) showOut('secOut', text);
@@ -729,11 +765,11 @@
             });
         });
         box.querySelectorAll('[data-del]').forEach(function (b) {
-            b.addEventListener('click', function (ev) {
+            b.addEventListener('click', async function (ev) {
                 ev.stopPropagation();
                 var p = b.getAttribute('data-del');
                 var isDir = b.getAttribute('data-isdir') === '1';
-                if (!confirm((isDir ? 'Удалить папку со всем содержимым?\n' : 'Удалить файл?\n') + p)) return;
+                if (!await sgConfirm((isDir ? 'Удалить папку со всем содержимым?\n' : 'Удалить файл?\n') + p)) return;
                 run('file_delete', p, null);
                 setTimeout(function () { if (FState.path) doLs(FState.path); }, 900);
             });
@@ -997,12 +1033,12 @@
         if (fsi) fsi.addEventListener('input', function () { paintFileRows(); });
 
         // Универсальные кнопки
-        document.addEventListener('click', function (ev) {
+        document.addEventListener('click', async function (ev) {
             var b = ev.target.closest ? ev.target.closest('[data-run]') : null;
             if (b) {
                 ev.preventDefault();
                 var a = b.dataset.run, arg = b.dataset.arg || '';
-                if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
+                if (b.dataset.confirm && !await sgConfirm(b.dataset.confirm)) return;
                 run(a, arg, OUT_MAP[a]);
                 return;
             }
@@ -1267,10 +1303,10 @@
             run('wol', m, 'powerOut');
         });
         var ub = $('unlockBtn');
-        if (ub) ub.addEventListener('click', function () {
+        if (ub) ub.addEventListener('click', async function () {
             var p = ($('unlockPass').value || '');
             if (!p) { toast('Введите пароль', true); return; }
-            if (!confirm('Ввести пароль на экране блокировки?')) return;
+            if (!await sgConfirm('Ввести пароль на экране блокировки?')) return;
             run('unlock', p, 'powerOut');
             $('unlockPass').value = '';
         });
@@ -1279,10 +1315,10 @@
         var sb = $('startupBtn');
         if (sb) sb.addEventListener('click', function () { run('startup', '', null); });
         var unb = $('uninstallBtn');
-        if (unb) unb.addEventListener('click', function () {
+        if (unb) unb.addEventListener('click', async function () {
             var n = ($('uninstallName').value || '').trim();
             if (n) {
-                if (confirm('Запустить деинсталлятор: ' + n + '?')) run('uninstall', n, 'secOut');
+                if (await sgConfirm('Запустить деинсталлятор: ' + n + '?')) run('uninstall', n, 'secOut');
             } else run('uninstall_list', '', 'secOut');
         });
         var portsBtn = $('portsBtn');
@@ -1390,8 +1426,8 @@
                 if (Live.on) Live.startPoll();
                 toast('Настройки сохранены'); haptic('ok');
             });
-            rs.addEventListener('click', function () {
-                if (!confirm('Сбросить ссылку, токен и все настройки?')) return;
+            rs.addEventListener('click', async function () {
+                if (!await sgConfirm('Сбросить ссылку, токен и все настройки?')) return;
                 ['sg_live_url', 'sg_live_token', 'sg_cfg4', 'sg_cfg6'].forEach(function (k) {
                     try { localStorage.removeItem(k); } catch (e) {}
                     try { tg && tg.CloudStorage && tg.CloudStorage.removeItem(k); } catch (e) {}
