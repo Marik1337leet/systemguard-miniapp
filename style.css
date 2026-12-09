@@ -159,6 +159,11 @@ body::before {
     font-size: 14px; outline: none; margin-bottom: 8px;
 }
 .input:focus { border-color: var(--acc); }
+/* A11y: видимый фокус с клавиатуры везде (мышь/тач не шумят) */
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 6px; }
+button:focus-visible, .seg button:focus-visible, a:focus-visible {
+    outline: 2px solid var(--acc); outline-offset: 2px;
+}
 .input.mono { font-family: "SF Mono", Consolas, monospace; font-size: 13px; }
 textarea.input { resize: vertical; min-height: 74px; }
 
